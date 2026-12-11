@@ -7,6 +7,9 @@ export default function Home() {
   const [isPaid, setIsPaid] = useState(false);
   const [count, setCount] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
+  const [isMobilePortrait, setIsMobilePortrait] = useState(false);
+  const [mobileViewportHeight, setMobileViewportHeight] = useState(0);
+  const [canvasLayoutVersion, setCanvasLayoutVersion] = useState(0);
 
   const mountRef = useRef(null);
   const appRef = useRef(null);
@@ -14,6 +17,7 @@ export default function Home() {
   const initialPositionsRef = useRef(null);
   const isPaidRef = useRef(false);
   const demoModeCheckedRef = useRef(false);
+  const mobileViewportHeightRef = useRef(0);
 
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
@@ -41,15 +45,55 @@ useEffect(() => {
 }, []);
 
 useEffect(() => {
+  const isPortraitPhone = () =>
+    window.matchMedia("(max-width: 767px) and (orientation: portrait)").matches;
+
+  const measureMobileViewport = () => {
+    const height = Math.round(
+      window.visualViewport?.height || window.innerHeight
+    );
+
+    mobileViewportHeightRef.current = height;
+    setMobileViewportHeight(height);
+  };
+
   const checkMobile = () => {
     setIsMobile(window.innerWidth < 768);
+    const portraitPhone = isPortraitPhone();
+    setIsMobilePortrait(portraitPhone);
+
+    if (portraitPhone && !mobileViewportHeightRef.current) {
+      measureMobileViewport();
+    }
+  };
+
+  let orientationTimer;
+  const handleOrientationChange = () => {
+    window.clearTimeout(orientationTimer);
+    orientationTimer = window.setTimeout(() => {
+      const portraitPhone = isPortraitPhone();
+      setIsMobile(window.innerWidth < 768);
+      setIsMobilePortrait(portraitPhone);
+
+      if (portraitPhone) {
+        measureMobileViewport();
+      } else {
+        mobileViewportHeightRef.current = 0;
+        setMobileViewportHeight(0);
+      }
+
+      setCanvasLayoutVersion((version) => version + 1);
+    }, 250);
   };
 
   checkMobile();
   window.addEventListener("resize", checkMobile);
+  window.addEventListener("orientationchange", handleOrientationChange);
 
   return () => {
+    window.clearTimeout(orientationTimer);
     window.removeEventListener("resize", checkMobile);
+    window.removeEventListener("orientationchange", handleOrientationChange);
   };
 }, []);
 
@@ -138,9 +182,14 @@ useEffect(() => {
     if (!mountRef.current || destroyed) return;
 
     const isMobileCanvas = window.innerWidth < 768;
+    const isMobilePortraitCanvas = window.matchMedia(
+      "(max-width: 767px) and (orientation: portrait)"
+    ).matches;
 
     const appWidth = window.innerWidth;
-    const appHeight = window.innerHeight;
+    const appHeight = isMobilePortraitCanvas
+      ? mobileViewportHeightRef.current || window.innerHeight
+      : window.innerHeight;
 
     const app = new PIXI.Application();
 
@@ -164,39 +213,60 @@ useEffect(() => {
 
     app.canvas.style.position = "absolute";
     app.canvas.style.inset = "0";
-    app.canvas.style.width = "100vw";
-    app.canvas.style.height = "100vh";
+    app.canvas.style.width = "100%";
+    app.canvas.style.height = "100%";
     app.canvas.style.display = "block";
+    app.canvas.style.touchAction = "none";
+    app.canvas.style.userSelect = "none";
+    app.canvas.style.webkitUserSelect = "none";
+    app.canvas.style.webkitTouchCallout = "none";
 
     const texture = await PIXI.Assets.load("/face.png");
     if (destroyed) return;
 
+    // Trim transparent margins from the portrait crop on vertical phones.
+    const portraitTexture = isMobilePortraitCanvas
+      ? new PIXI.Texture({
+          source: texture.source,
+          frame: new PIXI.Rectangle(297, 257, 722, 610)
+        })
+      : texture;
+
     const plane = new PIXI.MeshPlane({
-      texture,
+      texture: portraitTexture,
       verticesX: isMobileCanvas ? 34 : 46,
       verticesY: isMobileCanvas ? 42 : 58
     });
 
+    const mobilePortraitScale = isMobilePortraitCanvas
+      ? (app.screen.height * 0.5) / portraitTexture.height
+      : null;
     const maxWidth = isMobileCanvas
       ? app.screen.width * 0.92
       : app.screen.width * 0.82;
-
     const maxHeightAsWidth = isMobileCanvas
-      ? app.screen.height * 0.62 * (texture.width / texture.height)
-      : app.screen.height * 0.86 * (texture.width / texture.height);
-
+      ? app.screen.height * 0.62 * (portraitTexture.width / portraitTexture.height)
+      : app.screen.height *
+        0.86 *
+        (portraitTexture.width / portraitTexture.height);
     const desiredWidth = isMobileCanvas
       ? Math.min(maxWidth, maxHeightAsWidth)
       : Math.min(maxWidth, 1100);
-
-    const scale = desiredWidth / texture.width;
+    const scale = mobilePortraitScale ?? desiredWidth / portraitTexture.width;
     plane.scale.set(scale);
 
-    const visualWidth = texture.width * scale;
-    const visualHeight = texture.height * scale;
+    const visualWidth = portraitTexture.width * scale;
+    const visualHeight = portraitTexture.height * scale;
 
-    plane.x = (app.screen.width - visualWidth) / 2 + (isMobileCanvas ? 0 : -20);
-    plane.y = (app.screen.height - visualHeight) / 2 + (isMobileCanvas ? 20 : 20);
+    if (isMobilePortraitCanvas) {
+      plane.x = (app.screen.width - visualWidth) / 2;
+      plane.y = app.screen.height - visualHeight;
+    } else {
+      plane.x =
+        (app.screen.width - visualWidth) / 2 + (isMobileCanvas ? 0 : -20);
+      plane.y =
+        (app.screen.height - visualHeight) / 2 + (isMobileCanvas ? 20 : 20);
+    }
 
     app.stage.addChild(plane);
     planeRef.current = plane;
@@ -253,7 +323,21 @@ useEffect(() => {
       buffer.update();
     };
 
+    let activePointerId = null;
     const handlePointerDown = (event) => {
+      if (!event.isPrimary || draggingRef.current) return;
+
+      const localPoint = getPlaneLocalPoint(event);
+      if (
+        isMobilePortraitCanvas &&
+        (localPoint.x < 0 ||
+          localPoint.x > portraitTexture.width ||
+          localPoint.y < 0 ||
+          localPoint.y > portraitTexture.height)
+      ) {
+        return;
+      }
+
       if (!isPaidRef.current) {
         if (demoModeCheckedRef.current) {
           setShowPopup(true);
@@ -262,12 +346,13 @@ useEffect(() => {
       }
 
       draggingRef.current = true;
+      activePointerId = event.pointerId;
       movedRef.current = false;
-      lastLocalRef.current = getPlaneLocalPoint(event);
+      lastLocalRef.current = localPoint;
     };
 
     const handlePointerMove = (event) => {
-      if (!draggingRef.current) return;
+      if (!draggingRef.current || event.pointerId !== activePointerId) return;
 
       const point = getPlaneLocalPoint(event);
       const dx = point.x - lastLocalRef.current.x;
@@ -280,19 +365,23 @@ useEffect(() => {
       }
     };
 
-    const handlePointerUp = () => {
+    const handlePointerUp = (event) => {
+      if (event.pointerId !== activePointerId) return;
+
       draggingRef.current = false;
+      activePointerId = null;
     };
 
-    app.canvas.style.touchAction = "none";
     app.canvas.addEventListener("pointerdown", handlePointerDown);
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
 
     cleanupFns = [
       () => app.canvas.removeEventListener("pointerdown", handlePointerDown),
       () => window.removeEventListener("pointermove", handlePointerMove),
-      () => window.removeEventListener("pointerup", handlePointerUp)
+      () => window.removeEventListener("pointerup", handlePointerUp),
+      () => window.removeEventListener("pointercancel", handlePointerUp)
     ];
   };
 
@@ -307,7 +396,7 @@ useEffect(() => {
       appRef.current = null;
     }
   };
-}, []);
+}, [canvasLayoutVersion]);
 
 const resetFace = () => {
   const plane = planeRef.current;
@@ -323,9 +412,13 @@ const resetFace = () => {
 
   return (
    <main
-     
+  className="game-screen"
   style={{
     minHeight: "100vh",
+    "--mobile-viewport-height":
+      isMobilePortrait && mobileViewportHeight
+        ? `${mobileViewportHeight}px`
+        : undefined,
     display: "flex",
     justifyContent: "center",
 
@@ -347,7 +440,7 @@ const resetFace = () => {
   style={{
     position: "absolute",
     left: isMobile ? "28px" : "70px",
-   top: isMobile ? "39%" : "50%",
+    top: isMobilePortrait ? "32%" : isMobile ? "39%" : "50%",
     transform: "translateY(-50%)",
     color: "#111",
   fontSize: isMobile ? "24px" : "16px",
@@ -362,7 +455,7 @@ const resetFace = () => {
   style={{
     position: "absolute",
     right: isMobile ? "28px" : "70px",
-    top: isMobile ? "39%" : "50%",
+    top: isMobilePortrait ? "32%" : isMobile ? "39%" : "50%",
     transform: "translateY(-50%)",
     color: "#111",
     fontSize: isMobile ? "24px" : "16px",
@@ -376,9 +469,11 @@ const resetFace = () => {
       <div
         style={{
           position: "absolute",
-         top: isMobile ? "28%" : "90px",
+          top: isMobilePortrait ? "17%" : isMobile ? "28%" : "90px",
           left: "50%",
           transform: "translateX(-50%)",
+          whiteSpace: isMobilePortrait ? "nowrap" : undefined,
+          textAlign: isMobilePortrait ? "center" : undefined,
           color: "#111",
       fontSize: isMobile ? "28px" : "20px",
           fontWeight: 400,
@@ -472,12 +567,11 @@ const resetFace = () => {
 />
 
 <style>{`
-.mobile-face,
-.mobile-pay-touch {
+.mobile-face {
   display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px) and (orientation: landscape) {
   .pixi-stage {
     display: none !important;
   }
@@ -503,20 +597,6 @@ const resetFace = () => {
     transform-origin: center bottom;
   }
 
- .mobile-pay-touch {
-  display: block !important;
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 100vw;
-  height: 65vh;
-  z-index: 999;
-  background: rgba(255, 0, 0, 0.25);
-  border: none;
-  padding: 0;
-  margin: 0;
-  touch-action: none;
-}
 `}</style>
 
       {showPopup && (

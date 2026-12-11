@@ -24,3 +24,40 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@media (max-width: 767px) and (orientation: portrait) {
+  html,
+  body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    position: fixed;
+    inset: 0;
+    touch-action: none;
+  }
+
+  .game-screen {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 100vw !important;
+    height: var(--mobile-viewport-height, 100vh) !important;
+    min-height: 0 !important;
+    max-height: none;
+    overflow: hidden !important;
+    touch-action: none;
+  }
+
+  .pixi-stage,
+  .pixi-stage canvas {
+    touch-action: none;
+  }
+
+  .mobile-face {
+    display: none !important;
+  }
+}
