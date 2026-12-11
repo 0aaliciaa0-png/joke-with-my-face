@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 export default function Home() {
   const [showPopup, setShowPopup] = useState(false);
-  const [mouse, setMouse] = useState({ x: 0, y: 0 });
+  const [cursor, setCursor] = useState({ x: 0, y: 0, visible: false });
   const [isPaid, setIsPaid] = useState(false);
   const [count, setCount] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
@@ -18,6 +18,7 @@ export default function Home() {
   const isPaidRef = useRef(false);
   const demoModeCheckedRef = useRef(false);
   const mobileViewportHeightRef = useRef(0);
+  const cursorPointerRef = useRef(null);
 
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
@@ -33,14 +34,87 @@ const [mobileStretch, setMobileStretch] = useState({
 });
 
 useEffect(() => {
-  const handleMouseMove = (e) => {
-    setMouse({ x: e.clientX, y: e.clientY });
+  const showCursorAt = (event) => {
+    setCursor({ x: event.clientX, y: event.clientY, visible: true });
   };
 
-  window.addEventListener("mousemove", handleMouseMove);
+  const handlePointerMove = (event) => {
+    const activePointer = cursorPointerRef.current;
+
+    if (event.pointerType === "mouse") {
+      if (activePointer && activePointer.pointerType !== "mouse") return;
+      showCursorAt(event);
+      return;
+    }
+
+    if (activePointer && activePointer.pointerId !== event.pointerId) return;
+    if (event.pointerType === "touch" && !activePointer) return;
+
+    if (event.pointerType === "pen" && !activePointer) {
+      showCursorAt(event);
+      return;
+    }
+
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    showCursorAt(event);
+  };
+
+  const handlePointerDown = (event) => {
+    if (!event.isPrimary) return;
+
+    const activePointer = cursorPointerRef.current;
+    if (activePointer && activePointer.pointerId !== event.pointerId) return;
+
+    cursorPointerRef.current = {
+      pointerId: event.pointerId,
+      pointerType: event.pointerType
+    };
+    showCursorAt(event);
+  };
+
+  const finishPointer = (event) => {
+    if (cursorPointerRef.current?.pointerId !== event.pointerId) return;
+
+    cursorPointerRef.current = null;
+    if (event.pointerType !== "mouse") {
+      setCursor((current) => ({ ...current, visible: false }));
+    }
+  };
+
+  const handlePointerOut = (event) => {
+    if (event.relatedTarget !== null) return;
+
+    const activePointer = cursorPointerRef.current;
+    if (activePointer?.pointerId === event.pointerId) {
+      cursorPointerRef.current = null;
+      setCursor((current) => ({ ...current, visible: false }));
+    } else if (
+      !activePointer &&
+      (event.pointerType === "mouse" || event.pointerType === "pen")
+    ) {
+      setCursor((current) => ({ ...current, visible: false }));
+    }
+  };
+
+  const handleWindowBlur = () => {
+    cursorPointerRef.current = null;
+    setCursor((current) => ({ ...current, visible: false }));
+  };
+
+  window.addEventListener("pointermove", handlePointerMove, true);
+  window.addEventListener("pointerdown", handlePointerDown, true);
+  window.addEventListener("pointerup", finishPointer, true);
+  window.addEventListener("pointercancel", finishPointer, true);
+  window.addEventListener("pointerout", handlePointerOut, true);
+  window.addEventListener("blur", handleWindowBlur);
 
   return () => {
-    window.removeEventListener("mousemove", handleMouseMove);
+    window.removeEventListener("pointermove", handlePointerMove, true);
+    window.removeEventListener("pointerdown", handlePointerDown, true);
+    window.removeEventListener("pointerup", finishPointer, true);
+    window.removeEventListener("pointercancel", finishPointer, true);
+    window.removeEventListener("pointerout", handlePointerOut, true);
+    window.removeEventListener("blur", handleWindowBlur);
   };
 }, []);
 
@@ -674,13 +748,13 @@ const resetFace = () => {
         alt="cursor"
         style={{
           position: "fixed",
-          left: mouse.x,
-          top: mouse.y,
+          left: cursor.x,
+          top: cursor.y,
           width: "28px",
           transform: "translate(-10px,-5px)",
           pointerEvents: "none",
           zIndex: 1000000,
-          display: isMobile? "none" : "block",
+          display: cursor.visible ? "block" : "none",
         }}
       />
     </main>
