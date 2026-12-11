@@ -440,10 +440,10 @@ const resetFace = () => {
   style={{
     position: "absolute",
     left: isMobile ? "28px" : "70px",
-    top: isMobilePortrait ? "32%" : isMobile ? "39%" : "50%",
+    top: isMobilePortrait ? "50%" : isMobile ? "39%" : "50%",
     transform: "translateY(-50%)",
     color: "#111",
-  fontSize: isMobile ? "24px" : "16px",
+  fontSize: isMobilePortrait ? "20px" : isMobile ? "24px" : "16px",
     fontWeight: 400,
     zIndex: 2
   }}
@@ -455,10 +455,10 @@ const resetFace = () => {
   style={{
     position: "absolute",
     right: isMobile ? "28px" : "70px",
-    top: isMobilePortrait ? "32%" : isMobile ? "39%" : "50%",
+    top: isMobilePortrait ? "50%" : isMobile ? "39%" : "50%",
     transform: "translateY(-50%)",
     color: "#111",
-    fontSize: isMobile ? "24px" : "16px",
+    fontSize: isMobilePortrait ? "20px" : isMobile ? "24px" : "16px",
     fontWeight: 400,
     zIndex: 2
   }}
@@ -475,7 +475,7 @@ const resetFace = () => {
           whiteSpace: isMobilePortrait ? "nowrap" : undefined,
           textAlign: isMobilePortrait ? "center" : undefined,
           color: "#111",
-      fontSize: isMobile ? "28px" : "20px",
+      fontSize: isMobilePortrait ? "26px" : isMobile ? "28px" : "20px",
           fontWeight: 400,
           zIndex: 2
         }}
