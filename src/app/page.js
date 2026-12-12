@@ -600,13 +600,13 @@ const resetFace = () => {
       <div
         style={{
           position: "absolute",
-          top: isMobilePortrait ? "17%" : isMobile ? "28%" : "90px",
+          top: isMobilePortrait ? "27%" : isMobile ? "38%" : "90px",
           left: "50%",
           transform: "translateX(-50%)",
-          whiteSpace: isMobilePortrait ? "nowrap" : undefined,
-          textAlign: isMobilePortrait ? "center" : undefined,
+          whiteSpace: isMobile ? "nowrap" : undefined,
+          textAlign: isMobile ? "center" : undefined,
           color: "#111",
-      fontSize: isMobilePortrait ? "26px" : isMobile ? "28px" : "20px",
+      fontSize: isMobilePortrait ? "23px" : isMobile ? "25px" : "20px",
           fontWeight: 400,
           zIndex: 2
         }}
@@ -642,7 +642,7 @@ const resetFace = () => {
       padding: 0,
       color: "#111",
       fontFamily: "inherit",
-      fontSize: isMobile ? "20px" : "13px",
+      fontSize: isMobile ? "11px" : "13px",
       fontWeight: 400,
       background: "transparent",
       border: "none",
