@@ -19,6 +19,7 @@ export default function Home() {
   const demoModeCheckedRef = useRef(false);
   const mobileViewportHeightRef = useRef(0);
   const cursorPointerRef = useRef(null);
+  const cursorHasMovedRef = useRef(false);
 
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
@@ -35,6 +36,7 @@ const [mobileStretch, setMobileStretch] = useState({
 
 useEffect(() => {
   const showCursorAt = (event) => {
+    cursorHasMovedRef.current = true;
     setCursor({ x: event.clientX, y: event.clientY, visible: true });
   };
 
@@ -50,12 +52,8 @@ useEffect(() => {
     if (activePointer && activePointer.pointerId !== event.pointerId) return;
     if (event.pointerType === "touch" && !activePointer) return;
 
-    if (event.pointerType === "pen" && !activePointer) {
-      showCursorAt(event);
-      return;
-    }
-
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    if (!activePointer) return;
     showCursorAt(event);
   };
 
@@ -72,31 +70,34 @@ useEffect(() => {
     showCursorAt(event);
   };
 
+  const keepCursorForTouchDevices = window.matchMedia(
+    "(any-pointer: coarse)"
+  ).matches;
+
   const finishPointer = (event) => {
     if (cursorPointerRef.current?.pointerId !== event.pointerId) return;
 
     cursorPointerRef.current = null;
-    if (event.pointerType !== "mouse") {
-      setCursor((current) => ({ ...current, visible: false }));
-    }
   };
 
   const handlePointerOut = (event) => {
-    if (event.relatedTarget !== null) return;
-
-    const activePointer = cursorPointerRef.current;
-    if (activePointer?.pointerId === event.pointerId) {
-      cursorPointerRef.current = null;
-      setCursor((current) => ({ ...current, visible: false }));
-    } else if (
-      !activePointer &&
-      (event.pointerType === "mouse" || event.pointerType === "pen")
+    if (
+      keepCursorForTouchDevices ||
+      event.pointerType !== "mouse" ||
+      event.relatedTarget !== null
     ) {
-      setCursor((current) => ({ ...current, visible: false }));
+      return;
     }
+
+    if (cursorPointerRef.current?.pointerId === event.pointerId) {
+      cursorPointerRef.current = null;
+    }
+    setCursor((current) => ({ ...current, visible: false }));
   };
 
   const handleWindowBlur = () => {
+    if (keepCursorForTouchDevices) return;
+
     cursorPointerRef.current = null;
     setCursor((current) => ({ ...current, visible: false }));
   };
@@ -299,10 +300,11 @@ useEffect(() => {
     if (destroyed) return;
 
     // Trim transparent margins from the portrait crop on vertical phones.
+    const portraitFrame = new PIXI.Rectangle(297, 257, 722, 610);
     const portraitTexture = isMobilePortraitCanvas
       ? new PIXI.Texture({
           source: texture.source,
-          frame: new PIXI.Rectangle(297, 257, 722, 610)
+          frame: portraitFrame
         })
       : texture;
 
@@ -345,6 +347,61 @@ useEffect(() => {
     app.stage.addChild(plane);
     planeRef.current = plane;
     initialPositionsRef.current = plane.geometry.positions.slice();
+
+    if (!cursorHasMovedRef.current) {
+      const visibleFace = document.querySelector(".mobile-face");
+      const visibleFaceStyle = visibleFace && getComputedStyle(visibleFace);
+
+      if (
+        visibleFace &&
+        visibleFaceStyle.display !== "none" &&
+        visibleFace.getBoundingClientRect().width > 0
+      ) {
+        const faceRect = visibleFace.getBoundingClientRect();
+        const imageScale = Math.min(
+          faceRect.width / texture.width,
+          faceRect.height / texture.height
+        );
+        const imageWidth = texture.width * imageScale;
+        const imageHeight = texture.height * imageScale;
+        const foreheadX = portraitFrame.x + portraitFrame.width / 2;
+        const foreheadY = portraitFrame.y + portraitFrame.height * 0.31;
+
+        setCursor({
+          x:
+            faceRect.left +
+            (faceRect.width - imageWidth) / 2 +
+            foreheadX * imageScale,
+          y:
+            faceRect.top +
+            faceRect.height -
+            imageHeight +
+            foreheadY * imageScale,
+          visible: true
+        });
+      } else {
+        const foreheadPoint = new PIXI.Point(
+          isMobilePortraitCanvas
+            ? portraitTexture.width / 2
+            : portraitFrame.x + portraitFrame.width / 2,
+          isMobilePortraitCanvas
+            ? portraitTexture.height * 0.31
+            : portraitFrame.y + portraitFrame.height * 0.31
+        );
+        const globalPoint = plane.toGlobal(foreheadPoint);
+        const canvasRect = app.canvas.getBoundingClientRect();
+
+        setCursor({
+          x:
+            canvasRect.left +
+            (globalPoint.x * canvasRect.width) / app.screen.width,
+          y:
+            canvasRect.top +
+            (globalPoint.y * canvasRect.height) / app.screen.height,
+          visible: true
+        });
+      }
+    }
 
     const getCanvasPoint = (event) => {
       const rect = app.canvas.getBoundingClientRect();
